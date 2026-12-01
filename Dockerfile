@@ -8,8 +8,8 @@ WORKDIR /src
 ARG INFERNO_REF=9abfab97c609bd8a5a3a4cae21b919972fd44937
 RUN git init . && git remote add origin https://github.com/salanki/inferno.git && git fetch --depth 1 origin ${INFERNO_REF} && git checkout FETCH_HEAD && git submodule update --init --recursive && cargo build --locked --release -p inferno2pipe
 WORKDIR /librespot
-ARG LIBRESPOT_REF=383a6f6969f23b3e3cbc693747101cb9c92463dc
-RUN git init . && git remote add origin https://github.com/librespot-org/librespot.git && git fetch --depth 1 origin ${LIBRESPOT_REF} && git checkout FETCH_HEAD && git submodule update --init --recursive && cargo build --locked --release --no-default-features --features "with-libmdns"
+# rc6 : librespot v0.6.0 (celle qui tournait en rc5 : « --autoplay » sans argument y est accepté).
+RUN git clone --depth 1 --branch v0.6.0 https://github.com/librespot-org/librespot.git . && cargo build --locked --release --no-default-features --features "with-libmdns"
 
 FROM ${BUILD_FROM}
 RUN apk add --no-cache python3 py3-pip iproute2 dbus avahi avahi-tools ffmpeg alsa-utils shairport-sync libgcc libssl3 libcrypto3
