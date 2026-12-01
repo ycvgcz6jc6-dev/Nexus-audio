@@ -15,7 +15,7 @@ FROM ${BUILD_FROM}
 RUN apk add --no-cache python3 py3-pip iproute2 dbus avahi avahi-tools ffmpeg alsa-utils shairport-sync libgcc libssl3 libcrypto3
 # audioop a été retiré de Python 3.13 : audioop-lts le remplace à l'identique.
 RUN apk add --no-cache --virtual .python-build build-base python3-dev libffi-dev openssl-dev cargo \
- && pip3 install --no-cache-dir --break-system-packages 'aiosendspin>=9.1,<10' 'audioop-lts; python_version>="3.13"' \
+ && pip3 install --no-cache-dir --break-system-packages 'aiosendspin==9.1.0' 'audioop-lts; python_version>="3.13"' \
  && apk del .python-build
 COPY --from=inferno-builder /src/target/release/inferno2pipe /usr/local/bin/inferno2pipe
 COPY --from=inferno-builder /librespot/target/release/librespot /usr/local/bin/librespot
