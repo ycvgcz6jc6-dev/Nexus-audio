@@ -98,7 +98,8 @@ class Worker:
              '--bitrate',str(bitrate),'--backend','pipe','--device',str(self.fifo),'--format','S16',
              '--cache',str(cache),'--system-cache',str(cache),'--zeroconf-backend','libmdns']
         if self.cfg.get('spotify_normalisation',False):cmd.append('--enable-volume-normalisation')
-        if self.cfg.get('spotify_autoplay',True):cmd.append('--autoplay')
+        # rc6 : librespot exige une valeur pour --autoplay (on|off)
+        cmd+=['--autoplay','on' if self.cfg.get('spotify_autoplay',True) else 'off']
         try:
             self._launch(cmd,os.environ.copy());self.state='spotify_connect_ready'
             self._start_sendspin(2,48000,16,input_sample_rate=44100);self._start_watchdog()
