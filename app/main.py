@@ -1,4 +1,4 @@
-import json, os, socket, subprocess, threading, pathlib, signal, time, math, audioop
+import json, os, re, socket, subprocess, threading, pathlib, signal, time, math, audioop
 from collections import deque
 from sendspin_source import SendspinSourceBridge
 from aes67_rx import SapDiscovery, Aes67Receiver
@@ -114,6 +114,9 @@ class Worker:
         self._prepare_fifo();env=os.environ.copy();env.update({'INFERNO_BIND_IP':iface,'INFERNO_SAMPLE_RATE':str(sr),'INFERNO_RX_CHANNELS':str(channels),'INFERNO_TX_CHANNELS':'0',
           'INFERNO_NAME':self.cfg['name'],'INFERNO_PROCESS_ID':str(int(self.cfg.get('process_id',self.index+1))),'INFERNO_ALT_PORT':str(int(self.cfg.get('alt_port',14000+self.index*10))),
           'INFERNO_RX_LATENCY_NS':str(int(float(self.cfg.get('rx_latency_ms',10))*1_000_000)),'INFERNO_CLOCK_PATH':clock,'RUST_LOG':d.get('log_level','info')})
+        # rc6 : le client horloge d'Inferno crée son socket dans TMPDIR ; il doit être dans le dossier partagé
+        # avec Statime (comme spin2dante), sinon l'horloge PTP n'arrive jamais (« can't subscribe, clock not ready »).
+        tmp=pathlib.Path(clock).parent/('tmp_nexus_'+re.sub(r'[^A-Za-z0-9_.-]','_',str(self.cfg['id']).strip()));tmp.mkdir(parents=True,exist_ok=True);env['TMPDIR']=str(tmp)
         try:self._launch(['inferno2pipe','--channels-count',str(channels),'--output',str(self.fifo)],env);self.state='dante_native_ready';self._start_sendspin(channels,sr,32);self._start_watchdog()
         except Exception as e:self.state='error';self.error=f'Inferno RX start failed: {e}'
     def _start_aes67(self):
