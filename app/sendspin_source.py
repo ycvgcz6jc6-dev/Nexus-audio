@@ -74,6 +74,8 @@ class SendspinSourceBridge:
         if not self._client or not self._client.connected or self.streaming:return
         self.paired=bool(self._client.noise_psk and self._client.noise_psk.category is PskCategory.LONG_TERM)
         if not self.paired:self.state='pairing_required';return
+        # rc6 : on part de « maintenant » (pas de son en retard resté dans le tube pendant la pause).
+        self._drain(); self._rate_state=None
         try:self._capture=self._client.create_source_capture(self.fmt);await self._capture.start();self.streaming=True;self.state='streaming'
         except Exception as exc:self.error=f'start capture: {exc}';self.state='error'
     async def _stop_capture(self):
@@ -96,19 +98,65 @@ class SendspinSourceBridge:
         except OSError as exc:
             if exc.errno not in (errno.EAGAIN,errno.EWOULDBLOCK):self._close_fifo()
             return b''
+    # 1.0.0-rc6 (01/12/2026) : « pause » quand Music Assistant n'écoute pas la source.
+    # Le flux continue d'être lu (l'abonnement Dante / AirPlay / Spotify reste actif, rien à refaire),
+    # mais par gros blocs, sans traitement, et le niveau n'est mesuré qu'une fois par seconde.
+    # Dès que Music Assistant démarre la source (écoute ou enregistrement), retour au chemin normal (20 ms) :
+    # mêmes octets, même format, aucune perte de qualité.
+    PAUSE_READ_BYTES=262144; PAUSE_SLEEP=.1; IDLE_SLEEP=.05; LIVE_SLEEP=.005; PEAK_EVERY=1.0
+    def _measure_peak(self,data):
+        now=time.monotonic()
+        if now-getattr(self,'_peak_at',0)<self.PEAK_EVERY:return
+        self._peak_at=now
+        try:
+            peak=audioop.max(data,self.bit_depth//8); full=(1 << (self.bit_depth-1))-1; self.peak_dbfs=round(20*math.log10(max(peak,1)/full),1)
+        except Exception: pass
+    def _enlarge_pipe(self):
+        # Tampon du tube porté à 1 Mo (≈ 2,7 s à 48 kHz / 32 bits / 2 canaux) : la lecture « en pause » peut s'espacer
+        # sans jamais bloquer l'émetteur (inferno2pipe, shairport, librespot).
+        try:
+            import fcntl
+            fcntl.fcntl(self._fd,1031,1048576)  # F_SETPIPE_SZ
+        except Exception: pass
+    def _drain(self,limit=8388608):
+        """Vide ce qui attend dans le tube (au démarrage d'une écoute : pas de retard accumulé)."""
+        n=0
+        while n<limit:
+            try:data=os.read(self._fd,self.PAUSE_READ_BYTES) if self._fd is not None else b''
+            except OSError:break
+            if not data:break
+            n+=len(data); self.bytes_read+=len(data)
+        return n
     async def _fifo_loop(self,client):
         while not self._stop.is_set() and client.connected:
-            data=self._read_chunk_nonblocking(); self.paired=bool(client.noise_psk and client.noise_psk.category is PskCategory.LONG_TERM)
-            if not data: await asyncio.sleep(.005); continue
-            self.bytes_read+=len(data); self.last_pcm_at=time.time()
-            try:
-                peak=audioop.max(data,self.bit_depth//8); full=(1 << (self.bit_depth-1))-1; self.peak_dbfs=round(20*math.log10(max(peak,1)/full),1)
-            except Exception: pass
+            self.paired=bool(client.noise_psk and client.noise_psk.category is PskCategory.LONG_TERM)
+            live=self.streaming and self._capture is not None
+            had_fd=self._fd is not None
+            if not live:
+                # Pause : lire et jeter par gros blocs, mesurer le niveau 1×/s, dormir 100 ms.
+                got=False
+                for _ in range(16):
+                    if self._fd is None:
+                        try:self._fd=os.open(self.fifo,os.O_RDONLY|os.O_NONBLOCK)
+                        except OSError:break
+                        self._enlarge_pipe()
+                    try:data=os.read(self._fd,self.PAUSE_READ_BYTES)
+                    except BlockingIOError:data=b''
+                    except OSError as exc:
+                        if exc.errno not in (errno.EAGAIN,errno.EWOULDBLOCK):self._close_fifo()
+                        data=b''
+                    if not data:break
+                    got=True; self.bytes_read+=len(data); self.last_pcm_at=time.time(); self._measure_peak(data[-self.chunk_bytes:])
+                await asyncio.sleep(self.PAUSE_SLEEP if got else self.IDLE_SLEEP); continue
+            data=self._read_chunk_nonblocking()
+            if self._fd is not None and not had_fd:self._enlarge_pipe()
+            if not data: await asyncio.sleep(self.LIVE_SLEEP); continue
+            self.bytes_read+=len(data); self.last_pcm_at=time.time(); self._measure_peak(data)
             out=data
             if self.input_sample_rate != self.sample_rate:
                 try:
                     out,self._rate_state=audioop.ratecv(data,self.bit_depth//8,self.channels,self.input_sample_rate,self.sample_rate,self._rate_state)
                 except Exception as exc:
-                    self.error=f'resample {self.input_sample_rate}->{self.sample_rate}: {exc}'; await asyncio.sleep(.005); continue
+                    self.error=f'resample {self.input_sample_rate}->{self.sample_rate}: {exc}'; await asyncio.sleep(self.LIVE_SLEEP); continue
             if self.streaming and self._capture and out:
                 await self._capture.feed(out,capture_timestamp_us=client.now_us()); self.bytes_sent+=len(out); self.last_audio_at=time.time()
