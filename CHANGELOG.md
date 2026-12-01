@@ -1,0 +1,26 @@
+# Journal des versions
+
+## 1.0.0-rc6 — 1er décembre 2026 — ✅ FONCTIONNEL
+
+Testée en production sur le Mac mini de la MCT : toutes les sources démarrent.
+
+- **Dante RX** (Dante_ha_in_1, Dante_ha_in_2, grande salle, petite salle) : prêtes ; Dante_ha_in_1 reçoit l'audio (unicast).
+- **AirPlay** (« Mct Airplay ») : prêt.
+- **Spotify Connect** (« MCT-spotify ») : prêt.
+- **AES67** : en attente de choix d'un flux SAP/SDP (comportement normal).
+
+### Nouveautés
+- **Pause quand Music Assistant n'écoute pas** : la source reste abonnée dans Dante Controller,
+  mais Nexus ne fait plus que vider le tampon en gros blocs et mesurer le niveau une fois par seconde.
+  Le flux reprend tout seul dès que quelqu'un écoute ou enregistre. La qualité audio en lecture ne change pas.
+
+### Corrections
+- **Abonnements Dante conservés** : l'état d'Inferno reste dans `/data/inferno-state`, comme en rc5,
+  donc rien à refaire dans Dante Controller après une mise à jour.
+- **Horloge PTP** : Inferno crée maintenant son socket d'horloge dans `/share` (`TMPDIR`), comme spin2dante.
+  Avant, Statime ne pouvait pas le joindre (« can't subscribe, clock not ready ») et aucun son Dante n'arrivait.
+- **AirPlay** : D-Bus et Avahi démarrent avec le conteneur (sinon « avahi client: Daemon not running »).
+- **Spotify** : `--autoplay on|off`, librespot exige une valeur.
+- **Construction** : image de base explicite, versions d'Inferno et de librespot figées, `aiosendspin==9.1.0`,
+  `audioop-lts` pour Python ≥ 3.13.
+- Suppression du doublon `nexus_audio/config.yaml` (même slug que l'app principale).
