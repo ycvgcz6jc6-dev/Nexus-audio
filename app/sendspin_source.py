@@ -3,9 +3,9 @@ import asyncio, json, pathlib, threading, time, os, errno, audioop, math
 from aiosendspin.client import SendspinClient
 from aiosendspin.models.player import SupportedAudioFormat
 from aiosendspin.models.source import ClientHelloSourceSupport
-from aiosendspin.models.types import AudioCodec, Roles, SourceCommand
+from aiosendspin.models.types import AudioCodec, Roles
 from aiosendspin.noise.keys import Identity, b64url_decode, generate_psk, psk_id_for
-from aiosendspin.noise.pairing_token import PSKPairingToken, encode_psk_token
+from aiosendspin.noise.pairing_token import PSKPairingToken, encode_token
 from aiosendspin.noise.trust_store import FileClientPairingStore, PairingPsk, PskCategory
 
 class SendspinSourceBridge:
@@ -13,7 +13,7 @@ class SendspinSourceBridge:
     def __init__(self, source_id, name, fifo, state_dir, server_url, channels=2, sample_rate=48000, bit_depth=16, input_sample_rate=None):
         self.source_id=source_id; self.name=name; self.fifo=pathlib.Path(fifo)
         self.state_dir=pathlib.Path(state_dir); self.state_dir.mkdir(parents=True, exist_ok=True)
-        self.server_url=server_url; self.channels=int(channels); self.sample_rate=int(sample_rate); self.input_sample_rate=int(input_sample_rate or sample_rate); self.bit_depth=int(bit_depth); self._rate_state=None
+        self.server_url=server_url; self.channels=int(channels); self.sample_rate=int(sample_rate); self.input_sample_rate=int(input_sample_rate or sample_rate); self.bit_depth=int(bit_depth); self._rate_state=None; self._pcm_pending=b''
         self.fmt=SupportedAudioFormat(codec=AudioCodec.PCM,channels=self.channels,sample_rate=self.sample_rate,bit_depth=self.bit_depth)
         self.chunk_bytes=max(1,int(self.input_sample_rate*self.channels*(self.bit_depth//8)*.020))
         self.state='initializing'; self.error=None; self.client_id=None; self.pairing_token=None
@@ -42,10 +42,10 @@ class SendspinSourceBridge:
         if p.exists(): return Identity.from_private_bytes(b64url_decode(json.loads(p.read_text())['private_key']))
         ident=Identity.generate(); p.write_text(json.dumps({'private_key':ident.private_b64u},indent=2)); p.chmod(0o600); return ident
     async def _prepare_pairing(self, identity):
-        store=await FileClientPairingStore.open(self.state_dir/'pairing.json'); pp=await store.get_pairing_psk()
+        store=await FileClientPairingStore.open(self.state_dir/'pairing.json'); pp=await store.pairing_psk()
         if pp is None:
             key=generate_psk(); pp=PairingPsk(psk_id=psk_id_for(key),psk=key); await store.set_pairing_psk(pp)
-        self.pairing_token=encode_psk_token(PSKPairingToken(client_id=identity.peer_id,pairing_psk=pp.psk)); return store
+        self.pairing_token=encode_token(PSKPairingToken(client_id=identity.peer_id,pairing_psk=pp.psk)); return store
     async def _run(self):
         self._loop=asyncio.get_running_loop(); identity=self._load_identity(); self.client_id=identity.peer_id; store=await self._prepare_pairing(identity)
         while not self._stop.is_set():
@@ -68,8 +68,8 @@ class SendspinSourceBridge:
         source=getattr(payload,'source',None)
         if source is None:return
         cmd=getattr(source,'command',None)
-        if cmd==SourceCommand.START: asyncio.get_running_loop().create_task(self._start_capture())
-        elif cmd==SourceCommand.STOP: asyncio.get_running_loop().create_task(self._stop_capture())
+        if cmd=='start': asyncio.get_running_loop().create_task(self._start_capture())
+        elif cmd=='stop': asyncio.get_running_loop().create_task(self._stop_capture())
     async def _start_capture(self):
         if not self._client or not self._client.connected or self.streaming:return
         self.paired=bool(self._client.noise_psk and self._client.noise_psk.category is PskCategory.LONG_TERM)
@@ -102,12 +102,20 @@ class SendspinSourceBridge:
     # Le flux continue d'être lu (l'abonnement Dante / AirPlay / Spotify reste actif, rien à refaire),
     # mais par gros blocs, sans traitement, et le niveau n'est mesuré qu'une fois par seconde.
     # Dès que Music Assistant démarre la source (écoute ou enregistrement), retour au chemin normal (20 ms) :
-    # mêmes octets, même format, aucune perte de qualité.
+    # mêmes octets, même format, alignement des trames conservé, aucune perte de qualité.
     PAUSE_READ_BYTES=262144; PAUSE_SLEEP=.1; IDLE_SLEEP=.05; LIVE_SLEEP=.005; PEAK_EVERY=1.0
+    def _frame_bytes(self):
+        return self.channels*(self.bit_depth//8)
+    def _keep_tail(self,data):
+        """En pause : ne garder que le morceau de trame incomplet (alignement intact à la reprise)."""
+        fb=self._frame_bytes(); r=(len(self._pcm_pending)+len(data))%fb
+        self._pcm_pending=(self._pcm_pending+data[-fb:])[-r:] if r else b''
     def _measure_peak(self,data):
         now=time.monotonic()
         if now-getattr(self,'_peak_at',0)<self.PEAK_EVERY:return
         self._peak_at=now
+        fb=self._frame_bytes(); data=data[:len(data)//fb*fb]
+        if not data:return
         try:
             peak=audioop.max(data,self.bit_depth//8); full=(1 << (self.bit_depth-1))-1; self.peak_dbfs=round(20*math.log10(max(peak,1)/full),1)
         except Exception: pass
@@ -118,40 +126,50 @@ class SendspinSourceBridge:
             import fcntl
             fcntl.fcntl(self._fd,1031,1048576)  # F_SETPIPE_SZ
         except Exception: pass
+    def _open_fifo(self):
+        if self._fd is None:
+            try:self._fd=os.open(self.fifo,os.O_RDONLY|os.O_NONBLOCK)
+            except OSError:return False
+            self._enlarge_pipe()
+        return True
+    def _read_big(self):
+        if not self._open_fifo():return b''
+        try:return os.read(self._fd,self.PAUSE_READ_BYTES)
+        except BlockingIOError:return b''
+        except OSError as exc:
+            if exc.errno not in (errno.EAGAIN,errno.EWOULDBLOCK):self._close_fifo()
+            return b''
     def _drain(self,limit=8388608):
         """Vide ce qui attend dans le tube (au démarrage d'une écoute : pas de retard accumulé)."""
         n=0
         while n<limit:
-            try:data=os.read(self._fd,self.PAUSE_READ_BYTES) if self._fd is not None else b''
-            except OSError:break
+            data=self._read_big()
             if not data:break
-            n+=len(data); self.bytes_read+=len(data)
+            n+=len(data); self.bytes_read+=len(data); self._keep_tail(data)
         return n
     async def _fifo_loop(self,client):
         while not self._stop.is_set() and client.connected:
             self.paired=bool(client.noise_psk and client.noise_psk.category is PskCategory.LONG_TERM)
-            live=self.streaming and self._capture is not None
-            had_fd=self._fd is not None
-            if not live:
+            if not (self.streaming and self._capture is not None):
                 # Pause : lire et jeter par gros blocs, mesurer le niveau 1×/s, dormir 100 ms.
                 got=False
                 for _ in range(16):
-                    if self._fd is None:
-                        try:self._fd=os.open(self.fifo,os.O_RDONLY|os.O_NONBLOCK)
-                        except OSError:break
-                        self._enlarge_pipe()
-                    try:data=os.read(self._fd,self.PAUSE_READ_BYTES)
-                    except BlockingIOError:data=b''
-                    except OSError as exc:
-                        if exc.errno not in (errno.EAGAIN,errno.EWOULDBLOCK):self._close_fifo()
-                        data=b''
+                    data=self._read_big()
                     if not data:break
-                    got=True; self.bytes_read+=len(data); self.last_pcm_at=time.time(); self._measure_peak(data[-self.chunk_bytes:])
+                    got=True; self.bytes_read+=len(data); self.last_pcm_at=time.time()
+                    self._keep_tail(data); self._measure_peak(data[-self.chunk_bytes:])
                 await asyncio.sleep(self.PAUSE_SLEEP if got else self.IDLE_SLEEP); continue
+            self._open_fifo()
             data=self._read_chunk_nonblocking()
-            if self._fd is not None and not had_fd:self._enlarge_pipe()
             if not data: await asyncio.sleep(self.LIVE_SLEEP); continue
-            self.bytes_read+=len(data); self.last_pcm_at=time.time(); self._measure_peak(data)
+            self.bytes_read+=len(data); self.last_pcm_at=time.time()
+            # FIFO reads can end between PCM frames; carry the remainder forward.
+            data=self._pcm_pending+data
+            frame_bytes=self._frame_bytes()
+            complete=len(data)//frame_bytes*frame_bytes
+            self._pcm_pending=data[complete:]; data=data[:complete]
+            if not data: continue
+            self._measure_peak(data)
             out=data
             if self.input_sample_rate != self.sample_rate:
                 try:
