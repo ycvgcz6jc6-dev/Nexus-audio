@@ -55,13 +55,13 @@ jobs:
 
       - name: Verify the embedded NetAudio daemon with no external network
         run: |
-          docker run -d --network none --name nexus-netaudio-test --entrypoint /bin/sh nexus-audio:test -ec '
-            mkdir -p /data
-            echo "{\"dante_management_embedded\":true,\"sources\":[]}" > /data/options.json
-            exec /run.sh
-          '
+          printf '%s\n' '{"dante_management_embedded":true,"sources":[]}' > "$RUNNER_TEMP/nexus-options.json"
+          docker run -d --network none --name nexus-netaudio-test \
+            --mount "type=bind,src=$RUNNER_TEMP/nexus-options.json,dst=/data/options.json,readonly" \
+            nexus-audio:test
           trap 'docker logs nexus-netaudio-test; docker rm -f nexus-netaudio-test' EXIT
           for attempt in $(seq 1 40); do
+            test "$(docker inspect -f "{{.State.Running}}" nexus-netaudio-test)" = true
             if docker exec nexus-netaudio-test python3 -c 'import json,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8099/api/dante-management", timeout=5)); assert s["state"] == "ok" and s["devices"] == [] and isinstance(s["network"]["network_interfaces"], list)'; then exit 0; fi
             sleep 2
           done
