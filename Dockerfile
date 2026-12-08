@@ -27,4 +27,4 @@ COPY app /app
 COPY run.sh /run.sh
 RUN chmod a+x /run.sh /usr/local/bin/inferno2pipe /usr/local/bin/librespot
 CMD [ "/run.sh" ]
-ARG BUILD_VERSION=1.0.0-rc7
+ARG BUILD_VERSION=1.0.0-rc8
