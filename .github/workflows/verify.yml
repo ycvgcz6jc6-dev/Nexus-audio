@@ -1,4 +1,4 @@
-name: Verify RC3
+name: Verify Nexus Audio
 on:
   push:
     branches: [main]
@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -r nexus_audio/requirements.txt pytest pyyaml
-      - run: python -m compileall -q nexus_audio/app && bash -n nexus_audio/run.sh && pytest -q
+      - run: python -m compileall -q app nexus_audio/app && bash -n run.sh && pytest -q
   build:
     strategy:
       fail-fast: false
@@ -32,11 +32,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build complete add-on
-        run: docker build --build-arg BUILD_ARCH=${{ matrix.arch }} -t nexus-audio:test nexus_audio
+        run: docker build -t nexus-audio:test .
       - name: Verify binaries and Python imports inside image
         run: |
           docker run --rm --entrypoint /bin/sh nexus-audio:test -ec '
-            python3 -c "import main, sendspin_source, aes67_rx, nexus_diag"
+            python3 -c "import main, sendspin_source, aes67_rx, nexus_diag, dante_management"
             inferno2pipe --help
             librespot --help
             shairport-sync -V
@@ -47,7 +47,7 @@ jobs:
           docker run -d --name nexus-test nexus-audio:test
           trap 'docker logs nexus-test; docker rm -f nexus-test' EXIT
           for attempt in $(seq 1 30); do
-            if docker exec nexus-test python3 -c 'import json,urllib.request; d=json.load(urllib.request.urlopen("http://127.0.0.1:8099/health")); assert d["status"] == "ok" and d["version"] == "1.0.0-rc3"'; then exit 0; fi
+            if docker exec nexus-test python3 -c 'import json,urllib.request; d=json.load(urllib.request.urlopen("http://127.0.0.1:8099/health")); assert d["status"] == "ok" and d["version"] == "1.0.0-rc6"; m=json.load(urllib.request.urlopen("http://127.0.0.1:8099/api/dante-management")); assert m["state"] == "disabled"'; then exit 0; fi
             sleep 2
           done
           exit 1
