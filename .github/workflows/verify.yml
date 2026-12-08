@@ -37,6 +37,7 @@ jobs:
         run: |
           docker run --rm --entrypoint /bin/sh nexus-audio:test -ec '
             python3 -c "import main, sendspin_source, aes67_rx, nexus_diag, dante_management"
+            /opt/netaudio/netaudio/bin/netaudio-daemon --version
             inferno2pipe --help
             librespot --help
             shairport-sync -V
@@ -48,6 +49,20 @@ jobs:
           trap 'docker logs nexus-test; docker rm -f nexus-test' EXIT
           for attempt in $(seq 1 30); do
             if docker exec nexus-test python3 -c 'import json,urllib.request; d=json.load(urllib.request.urlopen("http://127.0.0.1:8099/health")); assert d["status"] == "ok" and d["version"] == "1.0.0-rc7"; m=json.load(urllib.request.urlopen("http://127.0.0.1:8099/api/dante-management")); assert m["state"] == "disabled"'; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Verify the embedded NetAudio daemon with no external network
+        run: |
+          docker run -d --network none --name nexus-netaudio-test --entrypoint /bin/sh nexus-audio:test -ec '
+            mkdir -p /data
+            echo "{\"dante_management_embedded\":true,\"sources\":[]}" > /data/options.json
+            exec /run.sh
+          '
+          trap 'docker logs nexus-netaudio-test; docker rm -f nexus-netaudio-test' EXIT
+          for attempt in $(seq 1 40); do
+            if docker exec nexus-netaudio-test python3 -c 'import json,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8099/api/dante-management", timeout=5)); assert s["state"] == "ok" and s["devices"] == [] and isinstance(s["network"]["network_interfaces"], list)'; then exit 0; fi
             sleep 2
           done
           exit 1
