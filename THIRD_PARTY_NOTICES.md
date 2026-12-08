@@ -17,3 +17,7 @@ Statime and Spin2Dante are external services and are not bundled by Nexus Audio.
 The exact Inferno and librespot source commits are recorded in the Dockerfile. If redistributing built container images/binaries, provide the corresponding source and required license notices for those components and their dependencies. This source prerelease does not publish a prebuilt container image.
 
 FR : les moteurs tiers conservent leurs licences. Statime et Spin2Dante restent externes. Une redistribution d'images compilées doit également fournir les sources correspondantes et mentions requises ; cette préversion publie le code source de Nexus Audio.
+
+NetAudio 0.6.1 (Unlicense) is an optional, separately installed HTTP service
+used by Dante Management. No NetAudio source, package or binary is included.
+[Upstream license at the verified commit](https://github.com/chris-ritsen/network-audio-controller/blob/af35dfde8e4df1b40474ef9c7079ce52bdc460f4/LICENSE).

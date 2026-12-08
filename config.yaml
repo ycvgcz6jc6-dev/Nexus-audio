@@ -27,6 +27,7 @@ options:
     clock_path: "/share/usrvclock"
     require_clock: true
     log_level: "info"
+  dante_management_port: 0
   sources: []
 schema:
   music_assistant:
@@ -36,6 +37,7 @@ schema:
     clock_path: str
     require_clock: bool
     log_level: str
+  dante_management_port: int(0,65535)?
   sources:
     - id: str
       type: list(airplay|spotify|dante_rx|cast)
