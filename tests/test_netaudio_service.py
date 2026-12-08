@@ -1,10 +1,8 @@
 import os
-from pathlib import Path
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
-from netaudio_service import NetAudioService
+from app.netaudio_service import NetAudioService
 
 
 def test_private_daemon_announces_port_and_stops_with_nexus(tmp_path):
