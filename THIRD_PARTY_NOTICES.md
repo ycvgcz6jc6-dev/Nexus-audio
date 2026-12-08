@@ -18,6 +18,9 @@ The exact Inferno and librespot source commits are recorded in the Dockerfile. I
 
 FR : les moteurs tiers conservent leurs licences. Statime et Spin2Dante restent externes. Une redistribution d'images compilées doit également fournir les sources correspondantes et mentions requises ; cette préversion publie le code source de Nexus Audio.
 
-NetAudio 0.6.1 (Unlicense) is an optional, separately installed HTTP service
-used by Dante Management. No NetAudio source, package or binary is included.
-[Upstream license at the verified commit](https://github.com/chris-ritsen/network-audio-controller/blob/af35dfde8e4df1b40474ef9c7079ce52bdc460f4/LICENSE).
+NetAudio 0.6.1 (Unlicense) provides the optional embedded Dante Management
+service. The add-on image installs the upstream, architecture-specific PyPI wheel
+with no Python dependencies. Its wheel metadata and bundled notices are retained
+under `/opt/netaudio`.
+[Published package](https://pypi.org/project/netaudio/0.6.1/) ·
+[Upstream source and license](https://github.com/chris-ritsen/network-audio-controller/blob/af35dfde8e4df1b40474ef9c7079ce52bdc460f4/LICENSE).

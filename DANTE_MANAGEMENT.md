@@ -14,27 +14,23 @@ régression historiques continuent de couvrir la variante `nexus_audio/`.
 
 ## Démarrage sur un banc isolé
 
-1. Installer [NetAudio 0.6.1](https://pypi.org/project/netaudio/0.6.1/)
-   sur un hôte de test, par exemple avec `uv tool install netaudio==0.6.1`.
-   Démarrer le service sur le même espace réseau que Nexus. Le port HTTP
-   local de NetAudio est 4780 par défaut. Conserver la configuration TLS
-   par défaut de NetAudio, qui limite son HTTP en clair à la boucle locale.
-2. Sur un banc Linux avec des appareils de test, choisir le NIC ou VLAN voulu
-   avant le démarrage du daemon. Le CLI permet de mémoriser le choix
-   avec `netaudio daemon interfaces eth1` puis de démarrer le service avec
-   `netaudio daemon run --port 4780`. Remplacer `eth1` par le nom réel du
-   banc. L'option globale `--interface` fige le choix au démarrage.
-3. Régler `dante_management_port: 4780` dans les options Supervisor du
-   banc, puis ouvrir **Dante Management** depuis Nexus Audio. Pour exécuter
-   Nexus hors Supervisor, placer `{"dante_management_port": 4780, "sources": []}`
-   dans `options.json` sous `NEXUS_DATA_DIR`.
+1. Dans les options de l'add-on Nexus sur le banc, régler
+   `dante_management_embedded: true`, puis redémarrer Nexus. L'image intègre
+   NetAudio 0.6.1 désactivé par défaut.
+2. Ouvrir **Dante Management** et vérifier l'inventaire avant d'enregistrer un
+   choix de NIC. Le daemon privé écoute uniquement sur `127.0.0.1`, sur un port
+   libre choisi au démarrage. Nexus le relance après un arrêt inopiné.
+3. Hors Supervisor, utiliser les mêmes options dans
+   `options.json` sous `NEXUS_DATA_DIR`.
 
-Le port `0` désactive le module. La phase 1 nécessite un daemon local
-distinct. Son installation dans l'add-on HAOS et la disponibilité sur
-AMD64 et AArch64 en environnement HAOS restent à valider. Sur HAOS, un
-service de test doit partager le réseau hôte pour être joignable via
-`127.0.0.1`. Le module utilise l'API publiée de NetAudio, sans dépendance
-Python supplémentaire dans Nexus.
+Les préférences et journaux NetAudio sont conservés dans le sous-dossier
+`netaudio/` des données Nexus. Les moteurs audio démarrent indépendamment de
+NetAudio. Une indisponibilité du daemon est signalée dans la page Dante.
+
+Une installation NetAudio distincte peut toujours être utilisée en laissant
+`dante_management_embedded: false` et en indiquant son port HTTP de boucle
+locale dans `dante_management_port`. La valeur `0` désactive ce mode.
+Lorsque le mode intégré est activé, il est prioritaire sur ce port.
 
 ## Lecture et choix réseau
 
@@ -63,8 +59,7 @@ Le contrat vérifié est celui de [NetAudio 0.6.1, API v1](https://github.com/ch
 `GET /devices` lit le cache du daemon, `GET /diagnostics/{device}` lit
 les diagnostics retenus et `GET /settings` expose les interfaces. Le code
 amont et la licence Unlicense ont été vérifiés au commit
-`af35dfde8e4df1b40474ef9c7079ce52bdc460f4`. Aucun artefact NetAudio n'est
-redistribué. NetAudio est un contrôleur non officiel. Voir les
+`af35dfde8e4df1b40474ef9c7079ce52bdc460f4`. L'image installe le paquet publié par le projet. NetAudio est un contrôleur non officiel. Voir les
 [appareils testés en amont](https://netaudio.app/hardware).
 
 ## Validation et phases suivantes
