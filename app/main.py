@@ -5,6 +5,7 @@ from aes67_rx import SapDiscovery, Aes67Receiver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from dante_management import DanteManagement
+from netaudio_service import NetAudioService
 from nexus_diag import setup_logging, system_metrics, process_metrics, clock_metrics, build_bundle
 DATA_DIR = pathlib.Path(os.environ.get('NEXUS_DATA_DIR', '/data'))
 OPTIONS = DATA_DIR / 'options.json'
@@ -21,13 +22,23 @@ def options():
             with open(path) as f:return json.load(f)
         except Exception:pass
     return {'music_assistant':{},'dante':{},'sources':[]}
-def dante_management():
-    # The Supervisor setting stays authoritative after saving audio sources in the UI.
+NETAUDIO = None
+
+def dante_management_options():
+    # Keep Supervisor options authoritative after saving audio sources in the UI.
     try:
         config = json.loads(OPTIONS.read_text())
-        port = config.get('dante_management_port', 0)
-    except (OSError, ValueError, AttributeError):
-        port = 0
+        if isinstance(config, dict):
+            return config
+    except (OSError, ValueError):
+        pass
+    return {}
+
+def dante_management():
+    if NETAUDIO is not None:
+        port = NETAUDIO.port
+        return DanteManagement(port, starting=not port)
+    port = dante_management_options().get('dante_management_port', 0)
     return DanteManagement(port if type(port) is int and 1 <= port <= 65535 else 0)
 
 def save_options(cfg):
@@ -338,4 +349,16 @@ def shutdown(*_):
     for s in M.sap.values():s.stop()
     raise SystemExit(0)
 if __name__=='__main__':
-    signal.signal(signal.SIGTERM,shutdown);signal.signal(signal.SIGINT,shutdown);LOG.info('Nexus Audio %s starting',VERSION);print(f'Nexus Audio {VERSION}',flush=True);M.reload();ThreadingHTTPServer(('0.0.0.0',8099),H).serve_forever()
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    LOG.info('Nexus Audio %s starting', VERSION)
+    print(f'Nexus Audio {VERSION}', flush=True)
+    M.reload()
+    if dante_management_options().get('dante_management_embedded') is True:
+        NETAUDIO = NetAudioService(DATA_DIR / 'netaudio')
+        NETAUDIO.start()
+    try:
+        ThreadingHTTPServer(('0.0.0.0', 8099), H).serve_forever()
+    finally:
+        if NETAUDIO is not None:
+            NETAUDIO.stop()

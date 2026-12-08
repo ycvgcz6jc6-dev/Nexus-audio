@@ -67,8 +67,9 @@ def _inventory(records):
 
 
 class DanteManagement:
-    def __init__(self, port):
+    def __init__(self, port, *, starting=False):
         self.port = port
+        self.starting = starting
 
     def _request(self, method, path, body=None):
         connection = HTTPConnection('127.0.0.1', self.port, timeout=2)
@@ -107,6 +108,8 @@ class DanteManagement:
         return {key: data[key] for key in keys}
 
     def snapshot(self):
+        if self.starting:
+            return {'state': 'unavailable', 'error': 'embedded_daemon_unavailable'}, 503
         if not self.port:
             return {'state': 'disabled'}, 200
         try:
