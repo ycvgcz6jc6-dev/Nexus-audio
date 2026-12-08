@@ -48,7 +48,7 @@ jobs:
           docker run -d --name nexus-test nexus-audio:test
           trap 'docker logs nexus-test; docker rm -f nexus-test' EXIT
           for attempt in $(seq 1 30); do
-            if docker exec nexus-test python3 -c 'import json,urllib.request; d=json.load(urllib.request.urlopen("http://127.0.0.1:8099/health")); assert d["status"] == "ok" and d["version"] == "1.0.0-rc7"; m=json.load(urllib.request.urlopen("http://127.0.0.1:8099/api/dante-management")); assert m["state"] == "disabled"'; then exit 0; fi
+            if docker exec nexus-test python3 -c 'import json,urllib.request; d=json.load(urllib.request.urlopen("http://127.0.0.1:8099/health")); assert d["status"] == "ok" and d["version"] == "1.0.0-rc8"; m=json.load(urllib.request.urlopen("http://127.0.0.1:8099/api/dante-management")); assert m["state"] == "disabled"'; then exit 0; fi
             sleep 2
           done
           exit 1
