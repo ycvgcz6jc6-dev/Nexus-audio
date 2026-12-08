@@ -17,6 +17,9 @@ RUN apk add --no-cache python3 py3-pip iproute2 dbus avahi avahi-tools ffmpeg al
 RUN apk add --no-cache --virtual .python-build build-base python3-dev libffi-dev openssl-dev cargo \
  && pip3 install --no-cache-dir --break-system-packages 'aiosendspin==9.1.0' 'audioop-lts; python_version>="3.13"' \
  && apk del .python-build
+RUN printf '%s\n' 'netaudio==0.6.1 --hash=sha256:f027fa21ad59124f393d8ff68f953344e44e3142fad6d17a6098a5a13b0a5468 --hash=sha256:46d705139c80437757859e4e4ec42dc4c50bbcef5daf6000b8026596c93699bf' \
+ | pip3 install --no-cache-dir --no-deps --only-binary=:all: --require-hashes --target /opt/netaudio -r /dev/stdin
+RUN /opt/netaudio/netaudio/bin/netaudio-daemon --version
 COPY --from=inferno-builder /src/target/release/inferno2pipe /usr/local/bin/inferno2pipe
 COPY --from=inferno-builder /librespot/target/release/librespot /usr/local/bin/librespot
 WORKDIR /app
@@ -24,4 +27,4 @@ COPY app /app
 COPY run.sh /run.sh
 RUN chmod a+x /run.sh /usr/local/bin/inferno2pipe /usr/local/bin/librespot
 CMD [ "/run.sh" ]
-ARG BUILD_VERSION=1.0.0-rc7
+ARG BUILD_VERSION=1.0.0-rc8

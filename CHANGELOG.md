@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 1.0.0-rc8 — 8 décembre 2026
+
+- Intègre NetAudio 0.6.1 à l'add-on Nexus sur ARM64 et AMD64.
+- Activez le service avec `dante_management_embedded: true` dans les options, puis redémarrez Nexus. Le daemon écoute en boucle locale et les sources audio démarrent indépendamment.
+- La matrice des abonnements reste en lecture seule. Les options de la version précédente pour un daemon externe restent disponibles.
+
 ## 1.0.0-rc7 — 8 décembre 2026
 
 - Ajout de Dante Management avec inventaire, matrice TX/RX en lecture seule et diagnostics selon les données disponibles.

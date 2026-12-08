@@ -1,5 +1,5 @@
 name: "Nexus Audio"
-version: "1.0.0-rc7"
+version: "1.0.0-rc8"
 slug: "ha_audio_input_gateway"
 description: "Nexus Audio by Mct. — AirPlay, Spotify Connect, Dante RX and AES67 to Music Assistant"
 arch: [amd64, aarch64]
@@ -27,6 +27,7 @@ options:
     clock_path: "/share/usrvclock"
     require_clock: true
     log_level: "info"
+  dante_management_embedded: false
   dante_management_port: 0
   sources: []
 schema:
@@ -37,6 +38,7 @@ schema:
     clock_path: str
     require_clock: bool
     log_level: str
+  dante_management_embedded: bool?
   dante_management_port: int(0,65535)?
   sources:
     - id: str

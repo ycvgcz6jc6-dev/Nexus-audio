@@ -83,7 +83,7 @@ function element(tag, value) {
 async function api(path, options) {
   const response = await fetch('api/dante-management' + path, {cache: 'no-store', ...options});
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || response.status);
+  if (!response.ok) throw new Error(data.error === 'embedded_daemon_unavailable' ? 'NetAudio intégré démarre ou est indisponible' : data.error || response.status);
   return data;
 }
 
@@ -204,7 +204,7 @@ async function refresh() {
     const enabled = snapshot.state === 'ok';
     for (const id of ['network', 'inventory', 'routing']) $(id).hidden = !enabled;
     if (!enabled) {
-      $('status').textContent = 'Module désactivé. Renseigner le port NetAudio dans les options de l’add-on.';
+      $('status').textContent = 'Module désactivé. Activer NetAudio intégré dans les options de l’add-on.';
       return;
     }
     $('status').textContent = snapshot.devices.length ?
