@@ -11,7 +11,7 @@ OPTIONS = DATA_DIR / 'options.json'
 USER_CONFIG = str(DATA_DIR / 'gateway_config.json')
 RUNTIME = DATA_DIR / 'runtime'
 RUNTIME.mkdir(parents=True, exist_ok=True)
-VERSION = '1.0.0-rc6'
+VERSION = '1.0.0-rc7'
 LOG = setup_logging()
 
 def options():
