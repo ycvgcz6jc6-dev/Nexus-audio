@@ -24,12 +24,12 @@ def modules(tmp_path, monkeypatch):
 
 def test_addon_layout():
     repo = yaml.safe_load((ROOT/'repository.yaml').read_text())
-    config = yaml.safe_load((ROOT/'nexus_audio/config.yaml').read_text())
-    assert repo['name'] and config['version'] == '1.0.0-rc3'
+    config = yaml.safe_load((ROOT/'config.yaml').read_text())
+    assert repo['name'] and config['version'] == '1.0.0-rc7'
     assert config['slug'] == 'ha_audio_input_gateway'
     assert set(config['arch']) == {'amd64', 'aarch64'}
-    for file in ['Dockerfile','run.sh','README.md','LICENSE','NOTICE','app/nexus-audio.jpg']:
-        assert (ROOT/'nexus_audio'/file).is_file()
+    for file in ['Dockerfile','run.sh','LICENSE','NOTICE','app/nexus-audio.jpg','app/dante-management.html']:
+        assert (ROOT/file).is_file()
 
 def test_real_sendspin_identity_and_capture(tmp_path):
     from sendspin_source import SendspinSourceBridge, SendspinClient, Roles, ClientHelloSourceSupport

@@ -1,6 +1,6 @@
 import json, logging, logging.handlers, os, pathlib, time, zipfile
 
-LOG_DIR=pathlib.Path('/data/logs'); LOG_DIR.mkdir(parents=True,exist_ok=True)
+LOG_DIR=pathlib.Path(os.environ.get('NEXUS_DATA_DIR', '/data'))/'logs'; LOG_DIR.mkdir(parents=True,exist_ok=True)
 LOG_FILE=LOG_DIR/'nexus-audio.log'
 SECRET_KEYS=('password','token','psk','secret','credential','private_key','auth')
 

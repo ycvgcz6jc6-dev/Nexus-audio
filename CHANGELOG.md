@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.0.0-rc7 — 8 décembre 2026
+
+- Ajout de Dante Management avec inventaire, matrice TX/RX en lecture seule et diagnostics selon les données disponibles.
+- Le module est désactivé par défaut. Son activation nécessite un daemon NetAudio 0.6.1 sur le même réseau hôte. Les étapes de validation et les limites sont décrites dans [Dante Management](DANTE_MANAGEMENT.md).
+
 ## 1.0.0-rc6 — 1er décembre 2026 — ✅ FONCTIONNEL
 
 Testée en production sur le Mac mini de la MCT : toutes les sources démarrent.
