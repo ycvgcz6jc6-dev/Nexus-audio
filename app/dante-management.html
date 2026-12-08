@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dante Management · Nexus Audio</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #071116; color: #edf7fb; }
+    body { max-width: 1240px; margin: auto; padding: 1.5rem; }
+    a { color: #8deaff; }
+    h1 { margin-bottom: .35rem; }
+    h2 { margin-top: 0; }
+    .panel { background: #0d1b22; border: 1px solid #285064; border-radius: 12px; padding: 1rem; margin-top: 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    button, select { font: inherit; background: #12313e; color: inherit; border: 1px solid #3c697a; border-radius: 6px; padding: .4rem .65rem; }
+    button:disabled { opacity: .6; }
+    .scroll { overflow: auto; max-height: 65vh; margin-top: .75rem; }
+    table { border-collapse: separate; border-spacing: 0; width: 100%; }
+    th, td { padding: .6rem; text-align: left; border: 1px solid #24404e; }
+    thead th { position: sticky; top: 0; z-index: 1; background: #12313e; }
+    tbody th { background: #102630; }
+    #matrix td { text-align: center; min-width: 5rem; }
+    .connected { color: #70ebba; }
+    .error { color: #ff9aab; }
+    .progress { color: #ffcf70; }
+    .muted { color: #abd0df; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <a href="./">← Nexus Audio</a>
+  <h1>Dante Management</h1>
+  <p class="muted">Inventaire et abonnements en lecture seule</p>
+  <p id="status" role="status">Connexion à NetAudio…</p>
+
+  <section class="panel" id="network" hidden>
+    <h2>Interfaces de découverte</h2>
+    <p id="activeInterfaces" class="muted"></p>
+    <form id="nicForm" class="controls">
+      <div id="nicChoices" class="controls"></div>
+      <button type="submit">Appliquer</button>
+    </form>
+    <p id="nicStatus" role="status"></p>
+  </section>
+
+  <section class="panel" id="inventory" hidden>
+    <h2>Appareils</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Appareil</th><th>IPv4</th><th>État</th><th>Fréquence</th><th>Latence RX configurée</th><th>Horloge PTP</th></tr></thead>
+      <tbody id="devices"></tbody>
+    </table></div>
+    <label for="diagnosticDevice">Diagnostics</label>
+    <select id="diagnosticDevice"></select>
+    <p id="diagnosticStatus" role="status"></p>
+    <div id="diagnosticFields"></div>
+  </section>
+
+  <section class="panel" id="routing" hidden>
+    <h2>Matrice TX / RX</h2>
+    <div class="controls">
+      <label>Émetteur TX <select id="txDevice"></select></label>
+      <label>Récepteur RX <select id="rxDevice"></select></label>
+      <label>Page TX <select id="txPage"></select></label>
+      <label>Page RX <select id="rxPage"></select></label>
+    </div>
+    <p class="muted">« — » indique qu’aucun abonnement n’est rapporté pour cette paire.</p>
+    <div class="scroll"><table id="matrix"></table></div>
+    <details id="unmapped" hidden><summary>Abonnements dont la source ou le canal n’a pas pu être associé</summary><ul id="unmappedRoutes"></ul></details>
+  </section>
+
+<script>
+const $ = id => document.getElementById(id);
+const unknown = 'Non rapporté';
+const pageSize = 24;
+let snapshot, nicSignature, refreshing = false, saving = false, diagnosticRequest = 0;
+
+function element(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value ?? unknown;
+  return node;
+}
+
+async function api(path, options) {
+  const response = await fetch('api/dante-management' + path, {cache: 'no-store', ...options});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.status);
+  return data;
+}
+
+function options(select, choices) {
+  const previous = select.value;
+  select.replaceChildren(...choices.map(([value, name]) => new Option(name, value)));
+  if (choices.some(([value]) => value === previous)) select.value = previous;
+}
+
+function renderNetwork(network, error) {
+  $('network').hidden = false;
+  $('nicForm').hidden = !network;
+  if (!network) {
+    $('activeInterfaces').textContent = 'Interfaces indisponibles (' + error + ').';
+    nicSignature = undefined;
+    return;
+  }
+  $('nicForm').style.display = network.dante_interfaces_fixed ? 'none' : '';
+  $('activeInterfaces').textContent =
+    'Sélection active · ' + (network.dante_interfaces.join(', ') || 'Toutes les interfaces IPv4') +
+    (network.dante_interfaces_fixed ? ' · définie au démarrage de NetAudio' : '');
+  const signature = JSON.stringify(network);
+  if (signature === nicSignature) return;
+  nicSignature = signature;
+  $('nicChoices').replaceChildren(...network.network_interfaces.filter(nic => nic.addresses?.length).map(nic => {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = nic.name;
+    input.checked = network.dante_interfaces.some(value => value === nic.name || nic.addresses.includes(value));
+    const label = element('label', nic.name + ' · ' + nic.addresses.join(', '));
+    label.prepend(input);
+    return label;
+  }));
+  $('nicChoices').append(element('span', 'Aucune case cochée utilise toutes les interfaces.'));
+}
+
+function renderInventory(devices) {
+  $('devices').replaceChildren(...devices.map(device => {
+    const row = element('tr', '');
+    const head = element('th', device.name);
+    head.scope = 'row';
+    head.title = device.id;
+    row.append(head);
+    const clock = device.clock_status;
+    const clockLabel = clock?.status_supported === true ?
+      [clock.clock_role, clock.synchronization].filter(Boolean).join(' · ') || unknown : unknown;
+    for (const value of [
+      device.ipv4, device.online === true ? 'En ligne' : device.online === false ? 'Hors ligne' : unknown,
+      device.sample_rate_hz == null ? null : device.sample_rate_hz + ' Hz',
+      device.latency_ms == null ? null : device.latency_ms + ' ms', clockLabel
+    ]) row.append(element('td', value));
+    return row;
+  }));
+  options($('diagnosticDevice'), [['', 'Choisir un appareil'], ...devices.map(device => [device.id, device.name])]);
+}
+
+function channelPage(direction) {
+  const device = $(direction + 'Device');
+  const channels = snapshot.matrix[direction].filter(channel => channel.id[0] === device.value);
+  const pages = Array.from({length: Math.ceil(channels.length / pageSize)}, (_, index) => [
+    String(index), (index * pageSize + 1) + '–' + Math.min((index + 1) * pageSize, channels.length)
+  ]);
+  const page = $(direction + 'Page');
+  options(page, pages);
+  const start = Number(page.value) * pageSize;
+  return channels.slice(start, start + pageSize);
+}
+
+function renderMatrix() {
+  const tx = channelPage('tx');
+  const rx = channelPage('rx');
+  const {matrix, devices} = snapshot;
+  const rxKeys = new Set(matrix.rx.map(channel => JSON.stringify(channel.id)));
+  const routes = new Map(matrix.routes.filter(route => route.tx).map(route => [
+    JSON.stringify([route.rx, route.tx]), route.status
+  ]));
+  const table = $('matrix');
+  table.replaceChildren();
+  if (tx.length && rx.length) {
+    const line = table.createTHead().insertRow();
+    line.append(element('th', 'RX ↓ / TX →'));
+    for (const channel of tx) {
+      const header = element('th', channel.name);
+      header.scope = 'col';
+      line.append(header);
+    }
+    const body = table.createTBody();
+    for (const channel of rx) {
+      const row = body.insertRow();
+      const header = element('th', channel.name);
+      header.scope = 'row';
+      row.append(header);
+      for (const sender of tx) {
+        const key = JSON.stringify([channel.id, sender.id]);
+        const status = routes.get(key);
+        const cell = row.insertCell();
+        cell.textContent = routes.has(key) ? status?.label ?? status?.state ?? unknown : '—';
+        if (status?.detail) cell.title = status.detail;
+        if (['error', 'progress'].includes(status?.severity)) cell.className = status.severity;
+        if (status?.state === 'connected') cell.className = 'connected';
+      }
+    }
+  } else table.createCaption().textContent = 'Aucune paire de canaux TX / RX disponible.';
+  const deviceNames = new Map(devices.map(device => [device.id, device.name]));
+  const unresolved = matrix.routes.filter(route => !route.tx || !rxKeys.has(JSON.stringify(route.rx)));
+  $('unmapped').hidden = !unresolved.length;
+  $('unmappedRoutes').replaceChildren(...unresolved.map(route => element('li',
+    (route.tx_device ?? unknown) + ' / ' + (route.tx_channel ?? unknown) + ' → ' +
+    (deviceNames.get(route.rx[0]) ?? route.rx[0]) + ' / RX ' + route.rx[1] +
+    ' · ' + (route.status?.label ?? route.status?.state ?? unknown))));
+}
+
+async function refresh() {
+  if (refreshing || saving) return;
+  refreshing = true;
+  try {
+    snapshot = await api('');
+    const enabled = snapshot.state === 'ok';
+    for (const id of ['network', 'inventory', 'routing']) $(id).hidden = !enabled;
+    if (!enabled) {
+      $('status').textContent = 'Module désactivé. Renseigner le port NetAudio dans les options de l’add-on.';
+      return;
+    }
+    $('status').textContent = snapshot.devices.length ?
+      'Dernière lecture à ' + new Date(snapshot.observed_at).toLocaleTimeString() :
+      'NetAudio répond. Aucun appareil découvert pour le moment.';
+    renderNetwork(snapshot.network, snapshot.network_error);
+    renderInventory(snapshot.devices);
+    for (const direction of ['tx', 'rx']) {
+      const withChannels = new Set(snapshot.matrix[direction].map(channel => channel.id[0]));
+      options($(direction + 'Device'), snapshot.devices.filter(d => withChannels.has(d.id)).map(d => [d.id, d.name]));
+    }
+    renderMatrix();
+  } catch (error) {
+    $('status').textContent = 'Inventaire indisponible (' + error.message + '). Nouvelle tentative automatique.';
+    for (const id of ['network', 'inventory', 'routing']) $(id).hidden = true;
+  } finally {
+    refreshing = false;
+  }
+}
+
+$('nicForm').onsubmit = async event => {
+  event.preventDefault();
+  if (refreshing || saving) return;
+  saving = true;
+  const button = $('nicForm').querySelector('button');
+  button.disabled = true;
+  const interfaces = [...$('nicChoices').querySelectorAll('input:checked')].map(input => input.value);
+  try {
+    await api('/interfaces', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Nexus-Action': 'select-dante-interfaces'},
+      body: JSON.stringify({interfaces}),
+    });
+    $('nicStatus').textContent = 'Sélection enregistrée par NetAudio.';
+  } catch (error) {
+    $('nicStatus').textContent = 'Sélection non confirmée (' + error.message + ').';
+  } finally {
+    button.disabled = false;
+    saving = false;
+    nicSignature = undefined;
+    refresh();
+  }
+};
+
+$('diagnosticDevice').onchange = async () => {
+  const value = $('diagnosticDevice').value;
+  const request = ++diagnosticRequest;
+  $('diagnosticFields').replaceChildren();
+  $('diagnosticStatus').textContent = value ? 'Lecture des diagnostics conservés…' : '';
+  if (!value) return;
+  try {
+    const data = await api('/diagnostics?device=' + encodeURIComponent(value));
+    if (request !== diagnosticRequest || $('diagnosticDevice').value !== value) return;
+    $('diagnosticStatus').textContent = '';
+    $('diagnosticFields').replaceChildren(...[
+      ['clock', 'Horloge'], ['receivers', 'Récepteurs'], ['network', 'Réseau']
+    ].map(([key, label]) => {
+      const details = element('details', '');
+      details.append(element('summary', label));
+      details.append(element('pre', data[key] == null ? unknown : JSON.stringify(data[key], null, 2)));
+      return details;
+    }));
+  } catch (error) {
+    if (request === diagnosticRequest) $('diagnosticStatus').textContent = 'Diagnostics indisponibles (' + error.message + ').';
+  }
+};
+
+for (const direction of ['tx', 'rx']) {
+  $(direction + 'Device').onchange = () => {
+    $(direction + 'Page').selectedIndex = 0;
+    renderMatrix();
+  };
+  $(direction + 'Page').onchange = renderMatrix;
+}
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+</script>
+</body>
+</html>

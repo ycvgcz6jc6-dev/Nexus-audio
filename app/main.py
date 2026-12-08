@@ -3,9 +3,16 @@ from collections import deque
 from sendspin_source import SendspinSourceBridge
 from aes67_rx import SapDiscovery, Aes67Receiver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+from dante_management import DanteManagement
 from nexus_diag import setup_logging, system_metrics, process_metrics, clock_metrics, build_bundle
-OPTIONS='/data/options.json'; USER_CONFIG='/data/gateway_config.json'; RUNTIME=pathlib.Path('/data/runtime'); RUNTIME.mkdir(parents=True,exist_ok=True); VERSION='1.0.0-rc5'; LOG=setup_logging()
+DATA_DIR = pathlib.Path(os.environ.get('NEXUS_DATA_DIR', '/data'))
+OPTIONS = DATA_DIR / 'options.json'
+USER_CONFIG = str(DATA_DIR / 'gateway_config.json')
+RUNTIME = DATA_DIR / 'runtime'
+RUNTIME.mkdir(parents=True, exist_ok=True)
+VERSION = '1.0.0-rc6'
+LOG = setup_logging()
 
 def options():
     # UI-managed config overrides Supervisor options after first save.
@@ -14,6 +21,15 @@ def options():
             with open(path) as f:return json.load(f)
         except Exception:pass
     return {'music_assistant':{},'dante':{},'sources':[]}
+def dante_management():
+    # The Supervisor setting stays authoritative after saving audio sources in the UI.
+    try:
+        config = json.loads(OPTIONS.read_text())
+        port = config.get('dante_management_port', 0)
+    except (OSError, ValueError, AttributeError):
+        port = 0
+    return DanteManagement(port if type(port) is int and 1 <= port <= 65535 else 0)
+
 def save_options(cfg):
     tmp=USER_CONFIG+'.tmp'
     with open(tmp,'w') as f: json.dump(cfg,f,indent=2)
@@ -235,7 +251,7 @@ M=Manager()
 
 HTML=r'''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nexus Audio</title><link rel="icon" href="icon.png" type="image/png"><style>
 :root{color-scheme:dark;--bg:#071116;--panel:#0d1b22;--panel2:#102630;--line:#1c3c49;--text:#edf7fb;--muted:#8faab5;--cyan:#17d8ed;--blue:#4f6df5;--good:#43d6a2;--bad:#ff7189;--warn:#ffc857}*{box-sizing:border-box}body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0;background:radial-gradient(circle at 50% -20%,#12303a 0,#071116 38%);color:var(--text)}header{position:sticky;top:0;z-index:10;background:rgba(7,17,22,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}.head{max-width:1240px;margin:auto;padding:10px 18px;display:flex;align-items:center;gap:14px}.brand-logo{width:30px;height:30px;border-radius:7px;object-fit:cover}.brand{font-size:19px;font-weight:800;letter-spacing:.4px}.brand b{color:var(--cyan)}.version{color:var(--muted);font-size:12px}.spacer{flex:1}button,.btn{cursor:pointer;border:1px solid #28576a;background:#12313e;color:var(--text);border-radius:10px;padding:9px 13px;font-weight:650}button:hover{border-color:var(--cyan)}button.primary{background:linear-gradient(135deg,#126d91,#344ecb);border:0}button.danger{border-color:#733544;color:#ff9cac}.lang{min-width:62px}nav{max-width:1240px;margin:auto;padding:0 18px 10px;display:flex;gap:8px;overflow:auto}.nav{background:transparent;border-color:transparent;color:var(--muted);white-space:nowrap}.nav.active{background:#102b36;color:white;border-color:#1e596b}main{max-width:1240px;margin:auto;padding:20px 18px 50px}.hero{display:grid;grid-template-columns:minmax(240px,420px) 1fr;gap:28px;align-items:center;margin:8px 0 24px}.hero img{width:100%;border-radius:18px;border:1px solid #173743;box-shadow:0 24px 70px #0008}.hero h1{font-size:clamp(30px,5vw,54px);margin:0 0 8px}.hero h1 span{color:var(--cyan)}.hero p{color:var(--muted);font-size:17px;line-height:1.55}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:14px}.card{background:linear-gradient(160deg,rgba(16,38,48,.96),rgba(10,27,34,.96));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 8px 25px #0002}.card h3{margin:0 0 8px}.stat{font-size:28px;font-weight:800}.ok{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}.pill{display:inline-block;padding:4px 8px;border-radius:99px;background:#16323d;color:#a8dce8;font-size:12px;margin-right:5px}.meter{height:8px;background:#17303a;border-radius:8px;overflow:hidden;margin:10px 0}.bar{height:100%;background:linear-gradient(90deg,var(--blue),var(--cyan))}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:#07151b;border-radius:10px;padding:10px;max-height:180px;overflow:auto}details{margin-top:9px}section{display:none}section.active{display:block}.section-title{display:flex;align-items:end;justify-content:space-between;gap:15px;margin:8px 0 15px}.section-title h2{margin:0}.help{line-height:1.65}.help h3{margin-top:25px;color:#c8f8ff}.flow{font-family:ui-monospace,monospace;background:#07151b;border:1px solid var(--line);border-radius:14px;padding:16px;overflow:auto}.source-type{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#75dceb}.nicselect{width:100%;margin:8px 0;background:#0b2029;color:var(--text);border:1px solid #28576a;border-radius:9px;padding:8px}.pairbox{margin-top:9px;padding:10px;border:1px solid #28576a;border-radius:10px;background:#07151b}.pairhead{display:flex;justify-content:space-between;align-items:center;gap:8px}.empty{padding:28px;text-align:center;color:var(--muted)}@media(max-width:760px){.hero{grid-template-columns:1fr}.hero img{max-height:260px;object-fit:cover}.head{gap:8px}.brand-logo{width:30px;height:30px;border-radius:7px;object-fit:cover}.brand{font-size:16px}}
-</style></head><body><header><div class="head"><div class="brand"><img class="brand-logo" src="icon.png" alt="">NEXUS<b>AUDIO</b></div><span class="version" id="v"></span><div class="spacer"></div><button class="lang" onclick="toggleLang()" id="langBtn">EN</button><button onclick="reloadGateway()" data-i="reload">Recharger</button></div><nav><button class="nav active" data-tab="overview" data-i="overview">Vue d'ensemble</button><button class="nav" data-tab="sources" data-i="sources">Sources</button><button class="nav" data-tab="aes67">AES67</button><button class="nav" data-tab="help" data-i="help">Aide</button></nav></header><main>
+</style></head><body><header><div class="head"><div class="brand"><img class="brand-logo" src="icon.png" alt="">NEXUS<b>AUDIO</b></div><span class="version" id="v"></span><div class="spacer"></div><button class="lang" onclick="toggleLang()" id="langBtn">EN</button><button onclick="reloadGateway()" data-i="reload">Recharger</button></div><nav><button class="nav active" data-tab="overview" data-i="overview">Vue d'ensemble</button><button class="nav" data-tab="sources" data-i="sources">Sources</button><button class="nav" data-tab="aes67">AES67</button><a class="btn" href="dante-management.html">Dante Management</a><button class="nav" data-tab="help" data-i="help">Aide</button></nav></header><main>
 <section id="overview" class="active"><div class="hero"><img src="logo.jpg" alt="Nexus Audio by Mct."><div><span class="pill">HOME ASSISTANT</span><span class="pill">MUSIC ASSISTANT</span><h1>Nexus <span>Audio</span></h1><p data-i="tagline">La passerelle qui réunit AirPlay, Spotify Connect, Dante et AES67 dans Music Assistant.</p><div id="health"></div></div></div><div id="overviewGrid" class="grid"></div></section>
 <section id="sources"><div class="section-title"><div><h2 data-i="sourcesTitle">Sources audio</h2><div class="muted" data-i="sourcesSub">Entrées actives et état temps réel.</div></div></div><div id="sourceGrid" class="grid"></div></section>
 <section id="aes67"><div class="section-title"><div><h2>AES67 / SAP</h2><div class="muted" data-i="aesSub">Sessions réseau découvertes sur les interfaces configurées.</div></div></div><div id="sap" class="grid"></div></section>
@@ -259,9 +275,22 @@ class H(BaseHTTPRequestHandler):
         try:return json.loads(self.rfile.read(int(self.headers.get('Content-Length','0'))) or b'{}')
         except Exception:return {}
     def sendj(self,obj,status=200):
-        body=json.dumps(obj,indent=2).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+        body=json.dumps(obj,indent=2).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
     def do_GET(self):
-        p=urlparse(self.path).path
+        url = urlparse(self.path)
+        p = url.path
+        if p == '/dante-management.html':
+            body = pathlib.Path(__file__).with_name('dante-management.html').read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if p == '/api/dante-management':
+            return self.sendj(*dante_management().snapshot())
+        if p == '/api/dante-management/diagnostics':
+            device = parse_qs(url.query).get('device', [''])[0]
+            return self.sendj(*dante_management().diagnostics(device))
         if p=='/logo.jpg':
             fp=pathlib.Path('/app/nexus-audio.jpg');b=fp.read_bytes();self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','public, max-age=86400');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
         if p=='/icon.png':
@@ -277,7 +306,20 @@ class H(BaseHTTPRequestHandler):
             fp=build_bundle(RUNTIME/'nexus-audio-diagnostics.zip',VERSION,options(),interfaces(),M.statuses(),M.sap_status());b=fp.read_bytes();self.send_response(200);self.send_header('Content-Type','application/zip');self.send_header('Content-Disposition','attachment; filename="nexus-audio-diagnostics.zip"');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
         return self.sendj({'error':'not found'},404)
     def do_POST(self):
-        p=urlparse(self.path).path;data=self.bodyj()
+        p = urlparse(self.path).path
+        if p == '/api/dante-management/interfaces':
+            # A browser form or a cross-origin simple request cannot set both headers.
+            if (self.headers.get_content_type() != 'application/json'
+                    or self.headers.get('X-Nexus-Action') != 'select-dante-interfaces'):
+                return self.sendj({'error': 'invalid_request'}, 415)
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+            except ValueError:
+                return self.sendj({'error': 'invalid_request'}, 400)
+            if not 0 < length <= 8192:
+                return self.sendj({'error': 'invalid_request'}, 400)
+            return self.sendj(*dante_management().select_interfaces(self.bodyj()))
+        data = self.bodyj()
         if p=='/api/reload':M.reload();return self.sendj({'ok':not M.validation,'validation_errors':M.validation,'sources':M.statuses()},200 if not M.validation else 400)
         if p=='/api/source/save':
             errs=M.save_source(data);return self.sendj({'ok':not errs,'errors':errs},200 if not errs else 400)
